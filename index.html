@@ -141,7 +141,7 @@ header .bar{max-width:1240px}
 .menu{position:relative}
 .menu summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:7px}
 .menu summary::-webkit-details-marker{display:none}
-.pop{position:absolute;top:100%;right:0;z-index:8;display:grid;gap:5px;min-width:200px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 12px 30px rgb(0 0 0/.18)}
+.pop{position:absolute;top:100%;right:0;z-index:8;display:grid;gap:5px;min-width:220px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 12px 30px rgb(0 0 0/.18)}
 #burger summary{font-size:20px}
 #burger .pop{left:0;right:auto}
 .pop small{color:var(--mute)}
@@ -214,6 +214,7 @@ header .bar{max-width:1240px}
 .rich .check{display:flex;gap:7px;align-items:baseline}
 .more summary{padding:0 6px;font-family:inherit;font-size:18px;font-weight:700}
 .more .pop button{font-family:inherit;font-size:13px;color:var(--ink);border:1px solid var(--line);padding:5px 10px;background:var(--card)}
+.cloud-badge{font-size:11px;color:var(--mute);display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:6px;background:var(--bg);margin-bottom:4px}
 @media (max-width:1000px){.day{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.day>div:last-child{grid-column:1/-1}}
 @media (max-width:700px){.day{grid-template-columns:minmax(0,1fr)}header .spacer{display:none}}
 .pair{align-items:stretch}
@@ -253,7 +254,10 @@ header .bar{max-width:1240px}
     </div>
     <button id="quick" title="Quick add" aria-label="Quick add">+</button>
     <details class="menu" id="sync"><summary><span id="dot"></span>Backup/Sync</summary><div class="pop">
+      <div class="cloud-badge" id="cloudStatus">☁️ Cloud sync: off</div>
       <small id="save" role="status"></small><small id="dataText"></small>
+      <button id="cloudBtn">☁️ Set up Cloud Sync</button>
+      <button id="cloudPull" hidden>↓ Pull from cloud now</button>
       <button id="export">Back up</button><button id="import">Restore</button><button id="link" hidden><span>Sync to file</span></button>
     </div></details>
     <button id="theme" role="switch" aria-label="Dark mode" title="Dark mode"><i></i></button>
@@ -286,6 +290,21 @@ header .bar{max-width:1240px}
     <div class="row"><button type="button" id="bDelete">Delete</button><span class="spacer"></span><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
   </form>
 </dialog>
+<dialog id="cloudDialog" aria-label="Cloud Sync">
+  <form method="dialog" id="cloudForm">
+    <h2>Cloud Sync (Supabase)</h2>
+    <p style="font-size:12px;color:var(--mute);margin:0 0 12px">Connect your free Supabase project to automatically sync your planner across desktop and phone. Paste the same 3 values on each device.</p>
+    <label>Supabase Project URL<input type="text" id="cUrl" placeholder="https://your-project.supabase.co"></label>
+    <label>Supabase Anon Key<input type="text" id="cKey" placeholder="eyJhbGciOi..."></label>
+    <label>Sync ID (secret phrase)<input type="text" id="cId" placeholder="e.g. my-planner-2027-secret"></label>
+    <div class="row">
+      <button type="button" id="cDisconnect" hidden style="color:var(--terra)">Disconnect</button>
+      <span class="spacer"></span>
+      <button type="button" data-close>Cancel</button>
+      <button class="primary" value="ok">Save &amp; Sync</button>
+    </div>
+  </form>
+</dialog>
 <button id="fab" aria-label="Keyboard shortcuts">?</button>
 <dialog id="keys" aria-label="Keyboard shortcuts">
   <h2>Shortcuts</h2>
@@ -304,7 +323,7 @@ header .bar{max-width:1240px}
 
 <script>
 "use strict";
-const LEGACY = "planner2027", MIRROR = "planner2027-v2", THEME = "planner2027-theme";
+const LEGACY = "planner2027", MIRROR = "planner2027-v2", THEME = "planner2027-theme", CLOUD = "planner2027-cloud";
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const TAGS = ["Study","Career","Personal","Health"];
@@ -353,7 +372,6 @@ function weekNo(d){
 }
 
 /* ---------- data: validation ---------- */
-// Keeps only recognised keys with the right shape; returns null if nothing fits a planner.
 function toMin(t){
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(t);
   return m ? m[1]*60 + +m[2] : NaN;
@@ -377,7 +395,6 @@ function clean(src){
     else if (k === "habits" && Array.isArray(v)) out[k] = v.filter(h => h && str(h.id) && str(h.name)).map(h => ({id:h.id, name:h.name, icon:str(h.icon)?h.icon:"🌱"}));
     else if (/^hl:\d{4}-/.test(k) && Array.isArray(v)) out[k] = v.filter(str);
   }
-  // Old hourly schedule lines become one-hour blocks
   for (const k of Object.keys(out).filter(x => x.startsWith("h:")).sort()) {
     const [,date,h] = k.split(":");
     (out["ev:"+date] ||= []).push({title:out[k], start:h+":00", end:+h < 23 ? pad(+h+1)+":00" : "23:59", color:0});
@@ -386,10 +403,88 @@ function clean(src){
   return Object.keys(out).length || !Object.keys(src).length ? out : null;
 }
 
-/* ---------- storage ---------- */
+/* ---------- storage & cloud sync (Supabase REST) ---------- */
 let data = {}, updated = 0, db = null, timer = 0, dirty = false, handle = null, linked = false, quota = null;
 let fileQueue = Promise.resolve();
+let cloud = null; // {url, key, id}
+let cloudBusy = false;
+
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+function loadCloudCfg(){
+  const c = readJSON(CLOUD);
+  if (c && c.url && c.key && c.id) cloud = { url: c.url.replace(/\/+$/,""), key: c.key.trim(), id: c.id.trim() };
+  else cloud = null;
+  updateCloudUI();
+}
+function updateCloudUI(){
+  const on = !!cloud;
+  $("cloudStatus").textContent = on ? `☁️ Cloud sync: connected (${cloud.id})` : "☁️ Cloud sync: off";
+  $("cloudBtn").textContent = on ? "☁️ Cloud Sync settings" : "☁️ Set up Cloud Sync";
+  $("cloudPull").hidden = !on;
+  $("cDisconnect").hidden = !on;
+}
+function cloudHeaders(extra = {}){
+  return {
+    "apikey": cloud.key,
+    "Authorization": "Bearer " + cloud.key,
+    "Content-Type": "application/json",
+    ...extra
+  };
+}
+async function cloudPush(){
+  if (!cloud) return;
+  try {
+    const res = await fetch(`${cloud.url}/rest/v1/planners`, {
+      method: "POST",
+      headers: cloudHeaders({ "Prefer": "resolution=merge-duplicates" }),
+      body: JSON.stringify({ id: cloud.id, data, updated })
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    status(`Synced to cloud (${kb(size())})`);
+  } catch (e) {
+    status("Saved locally (cloud sync failed)", true);
+  }
+}
+async function cloudPull(silent = false){
+  if (!cloud || cloudBusy) return;
+  cloudBusy = true;
+  try {
+    const res = await fetch(`${cloud.url}/rest/v1/planners?id=eq.${encodeURIComponent(cloud.id)}&select=data,updated`, {
+      headers: cloudHeaders()
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const rows = await res.json();
+    if (rows && rows.length) {
+      const remote = rows[0];
+      const remoteUpdated = Number(remote.updated) || 0;
+      if (remoteUpdated > updated) {
+        const cleaned = clean(remote.data);
+        if (cleaned) {
+          data = cleaned;
+          updated = remoteUpdated;
+          dirty = false;
+          writeMirror();
+          try { await idb("readwrite", s => s.put({updated, data}, "data")); } catch (e) {}
+          render();
+          status(`Synced from cloud (${kb(size())})`);
+          return;
+        }
+      } else if (updated > remoteUpdated && Object.keys(data).length) {
+        await cloudPush();
+        return;
+      }
+    } else if (Object.keys(data).length) {
+      await cloudPush();
+      return;
+    }
+    if (!silent) status(`Up to date with cloud (${kb(size())})`);
+  } catch (e) {
+    if (!silent) status("Cloud sync failed — check URL/key", true);
+  } finally {
+    cloudBusy = false;
+  }
+}
+
 function openDB(){
   return new Promise(resolve => {
     const stop = setTimeout(() => resolve(null), 2000);
@@ -417,7 +512,6 @@ async function load(){
   const newest = [stored,mirror].filter(x => x && x.data).sort((a,b) => b.updated - a.updated)[0];
   if (newest) { data = clean(newest.data) || {}; updated = newest.updated; }
   else {
-    // First run of this version: copy the old planner's entries. The old copy is left untouched.
     const old = clean(readJSON(LEGACY));
     if (old) { data = old; dirty = true; await flush(); }
   }
@@ -445,6 +539,7 @@ async function flush(){
   if (!indexed && !mirrored) return status("Not saved. Use Back up now.", true);
   status(`Auto-saved locally (${kb(size())})`);
   if (linked) writeFile();
+  if (cloud) cloudPush();
   health();
 }
 function writeFile(){
@@ -464,8 +559,12 @@ async function health(){
   stats();
 }
 addEventListener("pagehide", () => { if (dirty) { writeMirror(); flush(); } });
-document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
-addEventListener("storage", e => { // another tab saved
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) flush();
+  else if (cloud) cloudPull(true);
+});
+addEventListener("focus", () => { if (cloud) cloudPull(true); });
+addEventListener("storage", e => {
   if (e.key !== MIRROR) return;
   const next = readJSON(MIRROR);
   if (next && next.updated > updated) { data = clean(next.data) || {}; updated = next.updated; dirty = false; render(); }
@@ -499,7 +598,6 @@ function streak(id){
   while (didHabit(id,iso(d))) { n++; d = add(d,-1); }
   return n;
 }
-// Habit completion over the days of the period that have already happened
 function habitRate(){
   let from = FIRST, to = LAST;
   if (view === "month") { from = new Date(2027,cur.getMonth(),1); to = new Date(2027,cur.getMonth()+1,0); }
@@ -548,13 +646,11 @@ function dayStats(){
     $(id+"Text").textContent = pct+"%"; setTrack($(id+"Bar"), pct);
   }
 }
-// Shown when nothing is pending: how much of 2027 has passed
 function yearProgress(){
   const days = Math.round((new Date().setHours(0,0,0,0) - FIRST)/864e5);
   const gone = Math.min(365, Math.max(0, days)), pct = Math.round(gone/365*100);
   return {pct, text:`2027 progress: ${pct}% · ${365-gone} days left`};
 }
-// Unfinished day tasks and priorities: the next three by date, plus anything overdue
 function drawNext(){
   const today = iso(new Date());
   const open = Object.keys(data).filter(k => /^[dp]:/.test(k)).flatMap(k =>
@@ -984,7 +1080,6 @@ function timeline(k){
     const min = first*60 + Math.floor((e.clientY - canvas.getBoundingClientRect().top) / HOUR * 2) * 30;
     openBlock(k, null, Math.min(Math.max(min,0), 1380));
   };
-  // Overlapping blocks share the width
   let group = [], ends = [], until = 0;
   const place = () => {
     for (const {x,lane} of group) {
@@ -1167,6 +1262,34 @@ $("addForm").onsubmit = e => {
   save(); render();
 };
 
+/* ---------- cloud dialog ---------- */
+$("cloudBtn").onclick = () => {
+  $("cUrl").value = cloud ? cloud.url : "";
+  $("cKey").value = cloud ? cloud.key : "";
+  $("cId").value = cloud ? cloud.id : "";
+  $("cloudDialog").showModal();
+  $("cUrl").focus();
+};
+$("cloudPull").onclick = () => cloudPull(false);
+$("cDisconnect").onclick = () => {
+  if (!confirm("Disconnect cloud sync on this device? Local data will stay safe.")) return;
+  cloud = null;
+  try { localStorage.removeItem(CLOUD); } catch (e) {}
+  updateCloudUI();
+  $("cloudDialog").close();
+  status(`Auto-saved locally (${kb(size())})`);
+};
+$("cloudForm").onsubmit = e => {
+  const url = $("cUrl").value.trim().replace(/\/+$/,"");
+  const key = $("cKey").value.trim();
+  const id = $("cId").value.trim();
+  if (!url || !key || !id) { e.preventDefault(); alert("Please fill in all three fields."); return; }
+  cloud = { url, key, id };
+  try { localStorage.setItem(CLOUD, JSON.stringify(cloud)); } catch (e) {}
+  updateCloudUI();
+  cloudPull(false);
+};
+
 /* ---------- toolbar and keys ---------- */
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => go(b.dataset.view));
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
@@ -1235,11 +1358,13 @@ document.addEventListener("keydown", e => {
   try { saved = localStorage.getItem(THEME); } catch (e) {}
   theme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   await load();
+  loadCloudCfg();
   ready = true;
   if (new Date().getFullYear() === 2027) view = "day";
   linkLabel(); render();
   status(`Auto-saved locally (${kb(size())})`);
   health();
+  if (cloud) cloudPull(true);
 })();
 </script>
 </body>
