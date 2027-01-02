@@ -242,6 +242,13 @@ header .bar{max-width:1240px}
 :root:not([data-theme=dark]) .seg button.on{background:var(--accent);color:#fffcf2}
 :root:not([data-theme=dark]) .due:not(.late,.none){background:#f1e8cd;color:#22336b}
 :root:not([data-theme=dark]) .c0{--c:#22336b}:root:not([data-theme=dark]) .c1{--c:#6b2d6b}:root:not([data-theme=dark]) .c2{--c:#1f6f54}:root:not([data-theme=dark]) .c3{--c:#1f6672}
+.cal button{position:relative}
+.cal button.special::after{content:"";position:absolute;bottom:1px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:#c0392b}
+.cal button.special em{margin-bottom:6px}
+.spdot{width:7px;height:7px;border-radius:50%;background:#c0392b;flex:none}
+#events{margin-top:10px;font-size:12px}
+#events button{display:flex;align-items:center;gap:7px}
+.row .label{flex:1;min-width:0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -278,7 +285,7 @@ header .bar{max-width:1240px}
     <h2>Quick Add</h2>
     <label>Type<select id="aType">
       <option value="task">Task</option><option value="priority">Top priority</option><option value="goal">Goal for 2027</option>
-      <option value="month">Monthly goal</option><option value="week">Weekly goal</option><option value="note">Note</option><option value="habit">Habit</option>
+      <option value="month">Monthly goal</option><option value="week">Weekly goal</option><option value="special">Special date (birthday, test…)</option><option value="note">Note</option><option value="habit">Habit</option>
     </select></label>
     <label>Text<input type="text" id="aText" required></label>
     <label id="aDateRow">Date<input type="date" id="aDate" min="2026-12-28" max="2028-01-02"></label>
@@ -399,6 +406,8 @@ function clean(src){
         if (k === "y:goals") { o.progress = num(t.progress,100); o.stars = num(t.stars,3); }
         return o;
       });
+    } else if (/^sp:\d{4}-/.test(k) && Array.isArray(v)) {
+      out[k] = v.filter(x => x && str(x.text)).map(x => ({text:x.text}));
     } else if (/^ev:\d{4}-/.test(k) && Array.isArray(v)) {
       out[k] = v.filter(x => x && str(x.title) && toMin(x.start) < toMin(x.end)).map(x => ({title:x.title, start:x.start, end:x.end, color:num(x.color,3)}));
     } else if (/^(y:(notes|theme|dates|ideas)$|(mn|wn|n|h):\d{4}-)/.test(k) && str(v)) out[k] = v;
@@ -539,18 +548,6 @@ function habitRate(){
   for (let d = from; d <= to; d = add(d,1)) for (const h of habits()) { total++; if (didHabit(h.id,iso(d))) done++; }
   return total ? Math.round(done/total*100) : null;
 }
-function milestones(){
-  const today = iso(new Date());
-  return (data["y:dates"]||"").split("\n").filter(line => {
-    let m = line.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b/i), mon, day;
-    if (m) [,mon,day] = m;
-    else if ((m = line.match(/\b(\d{1,2})\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i))) [,day,mon] = m;
-    else return false;
-    const i = MONTHS.findIndex(n => n.toLowerCase().startsWith(mon.toLowerCase()));
-    return iso(new Date(2027,i,+day)) >= today;
-  }).length;
-}
-
 /* ---------- live figures ---------- */
 const track = () => el("span",{className:"track"}, el("i"));
 const setTrack = (t,p) => t.firstChild.style.width = p+"%";
@@ -599,6 +596,16 @@ function drawNext(){
   $("next").className = rows.length ? "next" : "";
   $("next").replaceChildren(...(rows.length ? rows : [bar]));
 }
+// Next special dates from today on. Past ones leave this list but keep their dot on the calendar.
+function drawEvents(){
+  const today = iso(new Date());
+  const coming = Object.keys(data).filter(k => k.startsWith("sp:") && k.slice(3) >= today).sort()
+    .flatMap(k => list(k).map(x => ({text:x.text, day:k.slice(3)})));
+  $("events").hidden = !coming.length;
+  $("events").replaceChildren(el("b",{textContent:"Upcoming Events"}), ...coming.slice(0,4).map(x =>
+    el("button",{type:"button", title:x.text, onclick:() => go("day",parse(x.day))},
+      el("i",{className:"spdot"}), el("span",{textContent:x.text}), el("small",{textContent:x.day === today ? "Today" : short(parse(x.day))}))));
+}
 function stats(){
   storageText();
   if (!$("ring")) return;
@@ -613,6 +620,9 @@ function stats(){
     e.textContent = t.total ? `${t.done}/${t.total}` : (data["n:"+e.dataset.day] || data["ev:"+e.dataset.day]) ? "•" : "";
     e.classList.toggle("all", t.total > 0 && t.done === t.total);
     e.parentNode.classList.toggle("has", e.textContent !== "");
+    const special = list("sp:"+e.dataset.day).map(x => x.text).join(", ");
+    e.parentNode.classList.toggle("special", !!special);
+    e.parentNode.title = special;
   });
   const t = tally(scopeNow()), arc = $("ring");
   arc.style.strokeDashoffset = 100 - t.pct;
@@ -627,8 +637,9 @@ function stats(){
   $("goalText").textContent = "Annual goals: " + (goals.length ? g+"%" : "none added yet");
   setTrack($("goalBar"), g);
   drawNext();
-  const m = milestones(), n = habits().length;
-  $("summary").textContent = `${n} active habit${n===1?"":"s"} • ${m} upcoming milestone${m===1?"":"s"}`;
+  drawEvents();
+  const n = habits().length;
+  $("summary").textContent = `${n} active habit${n===1?"":"s"}`;
 }
 
 /* ---------- shared pieces ---------- */
@@ -1031,12 +1042,19 @@ function dayOverview(){
   return card("", heading("Overview & Progress"), el("div",{className:"ring"}, ring, el("div",{}, el("b",{id:"frac"}), el("span",{id:"fracNote"}))),
     el("div",{className:"bars"}, ...bar("Daily Tasks","tasks"), ...bar("Habits","habit"), ...bar("2027 Goals","goal")));
 }
+function specialCard(k){
+  const key = "sp:"+k, rows = el("div");
+  const draw = () => rows.replaceChildren(...list(key).map(item => el("div",{className:"row"}, el("i",{className:"spdot"}),
+    el("span",{className:"label", textContent:item.text}), iconButton("trash","Delete","del",() => { remove(key,item); draw(); }))));
+  draw();
+  return card("", heading("Special Dates"), rows, addInput("Birthday, test, event…", v => { (data[key] ||= []).push({text:v}); save(); draw(); }));
+}
 function dayView(){
   const k = iso(cur);
   return [el("div",{className:"day"},
     el("div",{className:"stack"}, priorityCard(k), taskCard(k), habitCard(k)),
     timeline(k),
-    el("div",{className:"stack"}, dayOverview(), dayNotes(k)))];
+    el("div",{className:"stack"}, dayOverview(), specialCard(k), dayNotes(k)))];
 }
 function overview(){
   const ring = svg("svg",{viewBox:"0 0 40 40","aria-hidden":"true"});
@@ -1045,7 +1063,7 @@ function overview(){
   const meter = id => [el("div",{id:id+"Text"}), Object.assign(track(),{id:id+"Bar"})];
   return card("", heading("Overview & Progress"), el("div",{className:"overview"},
     el("div",{className:"ring"}, ring, el("div",{}, el("b",{id:"frac"}), el("span",{id:"fracNote"}))),
-    el("div",{className:"meters"}, ...meter("habit"), ...meter("goal"), el("div",{id:"nextLabel"}), el("div",{id:"next", className:"next"}))));
+    el("div",{className:"meters"}, ...meter("habit"), ...meter("goal"), el("div",{id:"nextLabel"}), el("div",{id:"next", className:"next"}), el("div",{id:"events", className:"next"}))));
 }
 function step(dir){
   if (view === "month") return new Date(2027,cur.getMonth()+dir,1);
@@ -1086,7 +1104,7 @@ function entries(){
   const out = [];
   const plain = t => t.replace(/\*\*|==|__|~~|\*/g,"").replace(/^(- |\d+\. |! |\[[ x]\] )/,"");
   const push = (text,label,v,date,target) => out.push({text:label.match(/Year|theme|date|Idea|note/i) ? plain(text) : text, label, v, date, target:label.match(/Year|theme|date|Idea|note/i) ? plain(target) : target});
-  const names = {d:["Task","day"], p:["Priority","day"], n:["Day note","day"], ev:["Schedule","day"], w:["Weekly goal","week"], wn:["Week note","week"], m:["Monthly goal","month"], mn:["Month note","month"]};
+  const names = {sp:["Special date","day"], d:["Task","day"], p:["Priority","day"], n:["Day note","day"], ev:["Schedule","day"], w:["Weekly goal","week"], wn:["Week note","week"], m:["Monthly goal","month"], mn:["Month note","month"]};
   for (const [k,val] of Object.entries(data)) {
     if (k === "habits") val.forEach(h => push(h.name,"Habit","day",clamp(new Date()),h.name));
     else if (k.startsWith("y:")) {
@@ -1144,7 +1162,7 @@ $("aIcon").append(...HABIT_ICONS.map(i => el("option",{textContent:i})));
 function fields(){
   const t = $("aType").value;
   $("aDateRow").hidden = t === "goal" || t === "habit";
-  $("aTagRow").hidden = t === "note" || t === "habit";
+  $("aTagRow").hidden = t === "note" || t === "habit" || t === "special";
   $("aIconRow").hidden = t !== "habit";
 }
 $("aType").onchange = fields;
@@ -1160,6 +1178,7 @@ $("addForm").onsubmit = e => {
   if (!text) { e.preventDefault(); return; }
   const day = iso(date);
   if (type === "habit") newHabit(text, $("aIcon").value);
+  else if (type === "special") (data["sp:"+day] ||= []).push({text});
   else if (type === "note") data["n:"+day] = data["n:"+day] ? data["n:"+day]+"\n"+text : text;
   else {
     const key = {task:"d:"+day, priority:"p:"+day, goal:"y:goals", month:"m:"+iso(clamp(date)).slice(0,7), week:"w:"+iso(monday(date))}[type];
@@ -1267,7 +1286,15 @@ function pick(b, m, t){
     const out = [...new Set([...M.keys(), ...T.keys()])].map(id => {
       const x = B.get(id), y = M.get(id), z = T.get(id);
       if (same(y,z) || same(z,x)) return y;
-      return same(y,x) ? z : y ?? z;
+      if (same(y,x)) return z;
+      if (typeof y !== "object" || typeof z !== "object") return y ?? z; // deleted on one side: keep the edit
+      // Both devices edited this item: combine field by field. Same field: this device wins.
+      const f = {};
+      for (const n of new Set([...Object.keys(y), ...Object.keys(z)])) {
+        const v = same(y[n], x?.[n]) ? z[n] : y[n];
+        if (v !== undefined) f[n] = v;
+      }
+      return f;
     }).filter(v => v !== undefined);
     return out.length ? out : undefined;
   }
@@ -1369,7 +1396,6 @@ addEventListener("online", startCloud);
   theme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   await load();
   ready = true;
-  if (new Date().getFullYear() === 2027) view = "day";
   linkLabel(); render();
   status(`Auto-saved locally (${kb(size())})`);
   health();
