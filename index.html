@@ -20,7 +20,7 @@ button:disabled{opacity:.4;cursor:default}
 button.plain{border:0;background:none;padding:2px 4px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
-input[type=text],input[type=search],input[type=date],select,textarea{background:var(--field);border:1px solid var(--line);border-radius:7px;padding:6px 9px;width:100%;min-width:0}
+input[type=text],input[type=search],input[type=date],input[type=email],input[type=password],select,textarea{background:var(--field);border:1px solid var(--line);border-radius:7px;padding:6px 9px;width:100%;min-width:0}
 textarea{resize:vertical;min-height:70px}
 input[type=checkbox]{width:16px;height:16px;flex:none;accent-color:var(--accent)}
 header{background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
@@ -141,7 +141,7 @@ header .bar{max-width:1240px}
 .menu{position:relative}
 .menu summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:7px;padding:4px 6px;border-radius:7px}
 .menu summary::-webkit-details-marker{display:none}
-.pop{position:absolute;top:100%;right:0;z-index:8;display:grid;gap:5px;min-width:220px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 12px 30px rgb(0 0 0/.18)}
+.pop{position:absolute;top:100%;right:0;z-index:8;display:grid;gap:5px;min-width:200px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px;box-shadow:0 12px 30px rgb(0 0 0/.18)}
 #burger summary{font-size:20px}
 #burger .pop{left:0;right:auto}
 .pop small{color:var(--mute)}
@@ -214,7 +214,6 @@ header .bar{max-width:1240px}
 .rich .check{display:flex;gap:7px;align-items:baseline}
 .more summary{padding:0 6px;font-family:inherit;font-size:18px;font-weight:700}
 .more .pop button{font-family:inherit;font-size:13px;color:var(--ink);border:1px solid var(--line);padding:5px 10px;background:var(--card)}
-.cloud-badge{font-size:11px;color:var(--mute);display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:6px;background:var(--bg);margin-bottom:4px}
 @media (max-width:1000px){.day{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.day>div:last-child{grid-column:1/-1}}
 @media (max-width:700px){.day{grid-template-columns:minmax(0,1fr)}header .spacer{display:none}}
 .pair{align-items:stretch}
@@ -254,10 +253,8 @@ header .bar{max-width:1240px}
     </div>
     <button id="quick" title="Quick add" aria-label="Quick add">+</button>
     <details class="menu" id="sync"><summary><span id="dot"></span>Backup/Sync</summary><div class="pop">
-      <div class="cloud-badge" id="cloudStatus">☁️ Cloud sync: off</div>
       <small id="save" role="status"></small><small id="dataText"></small>
-      <button id="cloudBtn">☁️ Set up Cloud Sync</button>
-      <button id="cloudPull" hidden>↓ Pull from cloud now</button>
+      <small id="cloudText" role="status"></small><button id="cloud">Sign in to sync</button>
       <button id="export">Back up</button><button id="import">Restore</button><button id="link" hidden><span>Sync to file</span></button>
     </div></details>
     <button id="theme" role="switch" aria-label="Dark mode" title="Dark mode"><i></i></button>
@@ -290,19 +287,13 @@ header .bar{max-width:1240px}
     <div class="row"><button type="button" id="bDelete">Delete</button><span class="spacer"></span><button type="button" data-close>Cancel</button><button class="primary">Save</button></div>
   </form>
 </dialog>
-<dialog id="cloudDialog" aria-label="Cloud Sync">
-  <form method="dialog" id="cloudForm">
-    <h2>Cloud Sync (Supabase)</h2>
-    <p style="font-size:12px;color:var(--mute);margin:0 0 12px">Connect your free Supabase project to automatically sync your planner across desktop and phone. Paste the same 3 values on each device.</p>
-    <label>Supabase Project URL<input type="text" id="cUrl" placeholder="https://your-project.supabase.co"></label>
-    <label>Supabase Anon Key<input type="text" id="cKey" placeholder="eyJhbGciOi..."></label>
-    <label>Sync ID (secret phrase)<input type="text" id="cId" placeholder="e.g. my-planner-2027-secret"></label>
-    <div class="row">
-      <button type="button" id="cDisconnect" hidden style="color:var(--terra)">Disconnect</button>
-      <span class="spacer"></span>
-      <button type="button" data-close>Cancel</button>
-      <button class="primary" value="ok">Save &amp; Sync</button>
-    </div>
+<dialog id="login" aria-label="Sign in to sync">
+  <form method="dialog" id="loginForm">
+    <h2>Sign in to sync</h2>
+    <label>Email<input type="email" id="lEmail" required autocomplete="username"></label>
+    <label>Password<input type="password" id="lPass" required autocomplete="current-password"></label>
+    <p id="lError" role="alert"></p>
+    <div class="row"><button type="button" data-close>Cancel</button><button class="primary">Sign in</button></div>
   </form>
 </dialog>
 <button id="fab" aria-label="Keyboard shortcuts">?</button>
@@ -323,7 +314,15 @@ header .bar{max-width:1240px}
 
 <script>
 "use strict";
-const LEGACY = "planner2027", MIRROR = "planner2027-v2", THEME = "planner2027-theme", CLOUD = "planner2027-cloud";
+/* ===== PASTE YOUR FIREBASE CONFIG HERE (Firebase console > Project settings > Your apps) ===== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAFKPo7PXoSssKbV1pUA9US9SvSoezeQFo",
+  authDomain: "planner-2027-89f2f.firebaseapp.com",
+  databaseURL: "https://planner-2027-89f2f-default-rtdb.firebaseio.com/",
+  projectId: "planner-2027-89f2f",
+  appId: "1:311012939306:web:d8e6455df79030bdf75553"
+};
+const LEGACY = "planner2027", MIRROR = "planner2027-v2", THEME = "planner2027-theme";
 const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 const DAYS = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 const TAGS = ["Study","Career","Personal","Health"];
@@ -372,6 +371,7 @@ function weekNo(d){
 }
 
 /* ---------- data: validation ---------- */
+// Keeps only recognised keys with the right shape; returns null if nothing fits a planner.
 function toMin(t){
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(t);
   return m ? m[1]*60 + +m[2] : NaN;
@@ -395,6 +395,7 @@ function clean(src){
     else if (k === "habits" && Array.isArray(v)) out[k] = v.filter(h => h && str(h.id) && str(h.name)).map(h => ({id:h.id, name:h.name, icon:str(h.icon)?h.icon:"🌱"}));
     else if (/^hl:\d{4}-/.test(k) && Array.isArray(v)) out[k] = v.filter(str);
   }
+  // Old hourly schedule lines become one-hour blocks
   for (const k of Object.keys(out).filter(x => x.startsWith("h:")).sort()) {
     const [,date,h] = k.split(":");
     (out["ev:"+date] ||= []).push({title:out[k], start:h+":00", end:+h < 23 ? pad(+h+1)+":00" : "23:59", color:0});
@@ -403,88 +404,10 @@ function clean(src){
   return Object.keys(out).length || !Object.keys(src).length ? out : null;
 }
 
-/* ---------- storage & cloud sync (Supabase REST) ---------- */
+/* ---------- storage ---------- */
 let data = {}, updated = 0, db = null, timer = 0, dirty = false, handle = null, linked = false, quota = null;
 let fileQueue = Promise.resolve();
-let cloud = null; // {url, key, id}
-let cloudBusy = false;
-
 const readJSON = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
-function loadCloudCfg(){
-  const c = readJSON(CLOUD);
-  if (c && c.url && c.key && c.id) cloud = { url: c.url.replace(/\/+$/,""), key: c.key.trim(), id: c.id.trim() };
-  else cloud = null;
-  updateCloudUI();
-}
-function updateCloudUI(){
-  const on = !!cloud;
-  $("cloudStatus").textContent = on ? `☁️ Cloud sync: connected (${cloud.id})` : "☁️ Cloud sync: off";
-  $("cloudBtn").textContent = on ? "☁️ Cloud Sync settings" : "☁️ Set up Cloud Sync";
-  $("cloudPull").hidden = !on;
-  $("cDisconnect").hidden = !on;
-}
-function cloudHeaders(extra = {}){
-  return {
-    "apikey": cloud.key,
-    "Authorization": "Bearer " + cloud.key,
-    "Content-Type": "application/json",
-    ...extra
-  };
-}
-async function cloudPush(){
-  if (!cloud) return;
-  try {
-    const res = await fetch(`${cloud.url}/rest/v1/planners`, {
-      method: "POST",
-      headers: cloudHeaders({ "Prefer": "resolution=merge-duplicates" }),
-      body: JSON.stringify({ id: cloud.id, data, updated })
-    });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    status(`Synced to cloud (${kb(size())})`);
-  } catch (e) {
-    status("Saved locally (cloud sync failed)", true);
-  }
-}
-async function cloudPull(silent = false){
-  if (!cloud || cloudBusy) return;
-  cloudBusy = true;
-  try {
-    const res = await fetch(`${cloud.url}/rest/v1/planners?id=eq.${encodeURIComponent(cloud.id)}&select=data,updated`, {
-      headers: cloudHeaders()
-    });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const rows = await res.json();
-    if (rows && rows.length) {
-      const remote = rows[0];
-      const remoteUpdated = Number(remote.updated) || 0;
-      if (remoteUpdated > updated) {
-        const cleaned = clean(remote.data);
-        if (cleaned) {
-          data = cleaned;
-          updated = remoteUpdated;
-          dirty = false;
-          writeMirror();
-          try { await idb("readwrite", s => s.put({updated, data}, "data")); } catch (e) {}
-          render();
-          status(`Synced from cloud (${kb(size())})`);
-          return;
-        }
-      } else if (updated > remoteUpdated && Object.keys(data).length) {
-        await cloudPush();
-        return;
-      }
-    } else if (Object.keys(data).length) {
-      await cloudPush();
-      return;
-    }
-    if (!silent) status(`Up to date with cloud (${kb(size())})`);
-  } catch (e) {
-    if (!silent) status("Cloud sync failed — check URL/key", true);
-  } finally {
-    cloudBusy = false;
-  }
-}
-
 function openDB(){
   return new Promise(resolve => {
     const stop = setTimeout(() => resolve(null), 2000);
@@ -512,6 +435,7 @@ async function load(){
   const newest = [stored,mirror].filter(x => x && x.data).sort((a,b) => b.updated - a.updated)[0];
   if (newest) { data = clean(newest.data) || {}; updated = newest.updated; }
   else {
+    // First run of this version: copy the old planner's entries. The old copy is left untouched.
     const old = clean(readJSON(LEGACY));
     if (old) { data = old; dirty = true; await flush(); }
   }
@@ -539,8 +463,8 @@ async function flush(){
   if (!indexed && !mirrored) return status("Not saved. Use Back up now.", true);
   status(`Auto-saved locally (${kb(size())})`);
   if (linked) writeFile();
-  if (cloud) cloudPush();
   health();
+  sync();
 }
 function writeFile(){
   const text = JSON.stringify(data,null,2);
@@ -559,12 +483,8 @@ async function health(){
   stats();
 }
 addEventListener("pagehide", () => { if (dirty) { writeMirror(); flush(); } });
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) flush();
-  else if (cloud) cloudPull(true);
-});
-addEventListener("focus", () => { if (cloud) cloudPull(true); });
-addEventListener("storage", e => {
+document.addEventListener("visibilitychange", () => { if (document.hidden) flush(); });
+addEventListener("storage", e => { // another tab saved
   if (e.key !== MIRROR) return;
   const next = readJSON(MIRROR);
   if (next && next.updated > updated) { data = clean(next.data) || {}; updated = next.updated; dirty = false; render(); }
@@ -598,6 +518,7 @@ function streak(id){
   while (didHabit(id,iso(d))) { n++; d = add(d,-1); }
   return n;
 }
+// Habit completion over the days of the period that have already happened
 function habitRate(){
   let from = FIRST, to = LAST;
   if (view === "month") { from = new Date(2027,cur.getMonth(),1); to = new Date(2027,cur.getMonth()+1,0); }
@@ -646,11 +567,13 @@ function dayStats(){
     $(id+"Text").textContent = pct+"%"; setTrack($(id+"Bar"), pct);
   }
 }
+// Shown when nothing is pending: how much of 2027 has passed
 function yearProgress(){
   const days = Math.round((new Date().setHours(0,0,0,0) - FIRST)/864e5);
   const gone = Math.min(365, Math.max(0, days)), pct = Math.round(gone/365*100);
   return {pct, text:`2027 progress: ${pct}% · ${365-gone} days left`};
 }
+// Unfinished day tasks and priorities: the next three by date, plus anything overdue
 function drawNext(){
   const today = iso(new Date());
   const open = Object.keys(data).filter(k => /^[dp]:/.test(k)).flatMap(k =>
@@ -1080,6 +1003,7 @@ function timeline(k){
     const min = first*60 + Math.floor((e.clientY - canvas.getBoundingClientRect().top) / HOUR * 2) * 30;
     openBlock(k, null, Math.min(Math.max(min,0), 1380));
   };
+  // Overlapping blocks share the width
   let group = [], ends = [], until = 0;
   const place = () => {
     for (const {x,lane} of group) {
@@ -1262,34 +1186,6 @@ $("addForm").onsubmit = e => {
   save(); render();
 };
 
-/* ---------- cloud dialog ---------- */
-$("cloudBtn").onclick = () => {
-  $("cUrl").value = cloud ? cloud.url : "";
-  $("cKey").value = cloud ? cloud.key : "";
-  $("cId").value = cloud ? cloud.id : "";
-  $("cloudDialog").showModal();
-  $("cUrl").focus();
-};
-$("cloudPull").onclick = () => cloudPull(false);
-$("cDisconnect").onclick = () => {
-  if (!confirm("Disconnect cloud sync on this device? Local data will stay safe.")) return;
-  cloud = null;
-  try { localStorage.removeItem(CLOUD); } catch (e) {}
-  updateCloudUI();
-  $("cloudDialog").close();
-  status(`Auto-saved locally (${kb(size())})`);
-};
-$("cloudForm").onsubmit = e => {
-  const url = $("cUrl").value.trim().replace(/\/+$/,"");
-  const key = $("cKey").value.trim();
-  const id = $("cId").value.trim();
-  if (!url || !key || !id) { e.preventDefault(); alert("Please fill in all three fields."); return; }
-  cloud = { url, key, id };
-  try { localStorage.setItem(CLOUD, JSON.stringify(cloud)); } catch (e) {}
-  updateCloudUI();
-  cloudPull(false);
-};
-
 /* ---------- toolbar and keys ---------- */
 document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => go(b.dataset.view));
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest("dialog").close());
@@ -1353,18 +1249,146 @@ document.addEventListener("keydown", e => {
   else if (k === "arrowright" && canStep(1)) go(view,step(1));
 });
 
+/* ---------- cloud sync (Firebase) ---------- */
+// Each device remembers the last version it shared with the cloud ("base"). Comparing base, this device
+// and the cloud shows who changed what, so one device does not wipe out the other's entries.
+const SDK = "https://www.gstatic.com/firebasejs/13.5.1/";
+let fb = null, userRef = null, uid = "", remote, syncing = false, online = false, stopData = null;
+const stable = v => JSON.stringify(v, (k,x) => x && typeof x === "object" && !Array.isArray(x)
+  ? Object.fromEntries(Object.keys(x).sort().map(n => [n,x[n]])) : x);
+const norm = x => clean(JSON.parse(JSON.stringify(x || {}))) || {};
+const same = (a,b) => stable(a) === stable(b);
+const fromCloud = text => { try { return norm(JSON.parse(text)); } catch (e) { return {}; } };
+const baseKey = () => "planner2027-base-" + uid;
+const readBase = () => readJSON(baseKey()) || {};
+const writeBase = x => { try { localStorage.setItem(baseKey(), JSON.stringify(x)); } catch (e) {} };
+
+// List entries have no ids (except habits), so match them by their text or start time.
+function byId(items){
+  const seen = {};
+  return new Map(items.map(x => {
+    const id = typeof x === "string" ? x : x.id || (x.start ? x.start+" " : "") + (x.text ?? x.title);
+    seen[id] = (seen[id] || 0) + 1;
+    return [id+"#"+seen[id], x];
+  }));
+}
+function pick(b, m, t){
+  if (same(m,t) || same(t,b)) return m;
+  if (same(m,b)) return t;
+  if (m === undefined) return t; // deleted on one side, edited on the other: keep the edit
+  if (t === undefined) return m;
+  if (Array.isArray(m) && Array.isArray(t)) {
+    const B = byId(Array.isArray(b) ? b : []), M = byId(m), T = byId(t);
+    const out = [...new Set([...M.keys(), ...T.keys()])].map(id => {
+      const x = B.get(id), y = M.get(id), z = T.get(id);
+      if (same(y,z) || same(z,x)) return y;
+      return same(y,x) ? z : y ?? z;
+    }).filter(v => v !== undefined);
+    return out.length ? out : undefined;
+  }
+  if (typeof m === "string") return m.includes(t) ? m : t.includes(m) ? t : m+"\n"+t; // same note edited twice: keep both
+  return m;
+}
+function merge(base, mine, theirs){
+  const out = {};
+  for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+    const v = pick(base[k], mine[k], theirs[k]);
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+// Redrawing while you type or drag would lose your place, so incoming changes wait.
+const busy = () => !!document.querySelector("#add[open], #block[open], .goal .editor, .dragging") ||
+  !!document.activeElement?.matches("#main textarea, #main select, #main input:not([type=checkbox])");
+function cloudStatus(text, bad){ $("cloudText").textContent = text; if (bad) { $("dot").className = "bad"; $("sync").open = true; } }
+
+async function sync(){
+  if (!userRef || syncing || remote === undefined) return;
+  const base = readBase(), sent = norm(data), me = uid, ref = userRef;
+  if (same(base,remote) && same(base,sent)) return cloudStatus(online ? "Synced across devices" : "Offline. Will sync later.");
+  if (busy() && !same(base,remote)) return cloudStatus("Changes waiting. They appear when you finish typing.");
+  syncing = true;
+  cloudStatus(online ? "Syncing…" : "Offline. Will sync later.");
+  let again = false;
+  try {
+    // A transaction merges with whatever the cloud holds at that instant.
+    const res = await fb.db.runTransaction(ref, text => JSON.stringify(merge(base, sent, fromCloud(text))), {applyLocally:false});
+    if (me !== uid) return;
+    const merged = fromCloud(res.snapshot.val());
+    remote = merged;
+    if (busy() && !same(merged,sent)) writeBase(sent);
+    else {
+      const next = merge(sent, norm(data), merged);
+      if (!same(next, norm(data))) {
+        data = next; updated = Date.now(); dirty = true;
+        render();
+        await flush();
+      }
+      writeBase(merged);
+    }
+    again = true;
+    cloudStatus("Synced across devices");
+  } catch (e) {
+    cloudStatus("Sync failed: " + (e.code || e.message), true);
+  } finally { syncing = false; }
+  if (again) sync();
+}
+
+async function startCloud(){
+  if (fb) return;
+  if (!FIREBASE_CONFIG.apiKey) return cloudStatus("Sync is not set up yet.");
+  try {
+    const [app, auth, db] = await Promise.all(["app","auth","database"].map(n => import(SDK+"firebase-"+n+".js")));
+    if (fb) return;
+    const a = app.initializeApp(FIREBASE_CONFIG);
+    fb = {auth, db, user:auth.getAuth(a), base:db.getDatabase(a)};
+  } catch (e) { return cloudStatus("Cannot reach the sync service. Saved on this device.", true); }
+  fb.db.onValue(fb.db.ref(fb.base, ".info/connected"), s => {
+    online = !!s.val();
+    if (!userRef) return;
+    if (!online) cloudStatus("Offline. Will sync later."); else if (!syncing) sync();
+  });
+  fb.auth.onAuthStateChanged(fb.user, user => {
+    stopData?.(); stopData = null; userRef = null; remote = undefined;
+    uid = user ? user.uid : "";
+    $("cloud").textContent = user ? "Sign out" : "Sign in to sync";
+    if (!user) return cloudStatus("Not signed in. Saved on this device only.");
+    userRef = fb.db.ref(fb.base, `users/${uid}/planner`);
+    cloudStatus("Connecting…");
+    stopData = fb.db.onValue(userRef, s => { remote = fromCloud(s.val()); sync(); },
+      e => cloudStatus("Sync blocked: check your database rules.", true));
+  });
+}
+$("cloud").onclick = async () => {
+  if (!FIREBASE_CONFIG.apiKey) return alert("Add your Firebase config near the top of the script first.");
+  await startCloud();
+  if (!fb) return;
+  if (uid) return fb.auth.signOut(fb.user);
+  $("lError").textContent = ""; $("login").showModal();
+};
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  $("lError").textContent = "Signing in…";
+  try {
+    await fb.auth.signInWithEmailAndPassword(fb.user, $("lEmail").value.trim(), $("lPass").value);
+    $("lPass").value = ""; $("login").close();
+  } catch (err) { $("lError").textContent = "Could not sign in. Check the email, password and connection."; }
+};
+$("main").addEventListener("focusout", () => setTimeout(sync, 300));
+document.querySelectorAll("#add, #block").forEach(d => d.addEventListener("close", () => setTimeout(sync, 300)));
+addEventListener("online", startCloud);
+
 (async () => {
   let saved = null;
   try { saved = localStorage.getItem(THEME); } catch (e) {}
   theme(saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
   await load();
-  loadCloudCfg();
   ready = true;
   if (new Date().getFullYear() === 2027) view = "day";
   linkLabel(); render();
   status(`Auto-saved locally (${kb(size())})`);
   health();
-  if (cloud) cloudPull(true);
+  startCloud();
 })();
 </script>
 </body>
